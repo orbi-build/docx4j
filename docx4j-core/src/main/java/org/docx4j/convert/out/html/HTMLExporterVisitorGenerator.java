@@ -256,8 +256,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 		for (int i = 0; i < box.shapes.size(); i++) {
 			Element container = box.texts.get(i);
 			if (container==null) continue;
-			AbstractVisitorExporterGenerator<HTMLConversionContext> generator =
-					getFactory().createInstance(conversionContext, document, container);
+			AbstractVisitorExporterGenerator<HTMLConversionContext> generator = childGenerator(container);
 			new TraversalUtil(box.shapes.get(i).getTxbx().getTxbxContent().getContent(), generator);
 			HtmlShapes.phrasing(container);
 		}
@@ -280,8 +279,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 			for (int i = 0; i < box.boxes.size(); i++) {
 				Element container = box.texts.get(i);
 				if (container==null) continue;
-				AbstractVisitorExporterGenerator<HTMLConversionContext> generator =
-						getFactory().createInstance(conversionContext, document, container);
+				AbstractVisitorExporterGenerator<HTMLConversionContext> generator = childGenerator(container);
 				new TraversalUtil(box.boxes.get(i).getTxbxContent().getContent(), generator);
 				HtmlShapes.phrasing(container);
 			}
@@ -336,6 +334,15 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 	private String enclosingTrackChange;
 	private String enclosingTrackAuthor;
 
+	/** A generator for a nested fragment, carrying this walk's enclosing tracked change. */
+	private AbstractVisitorExporterGenerator<HTMLConversionContext> childGenerator(Node parent) {
+		HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator)
+				getFactory().createInstance(conversionContext, document, parent);
+		generator.enclosingTrackChange = enclosingTrackChange;
+		generator.enclosingTrackAuthor = enclosingTrackAuthor;
+		return generator;
+	}
+
 	/**
 	 * Append the converted MathML into the output, importing its {@code <math>}
 	 * root into this document. On a conversion failure ({@code mathDoc == null})
@@ -389,8 +396,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 
 		DocumentFragment childResults = document.createDocumentFragment();
 		if (sdt.getSdtContent()!=null) {
-			HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator)
-					getFactory().createInstance(conversionContext, document, childResults);
+			HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator) childGenerator(childResults);
 			generator.pPr = pPr; // a run-level sdt keeps its paragraph context
 			generator.noteNumber = noteNumber;
 			if (row==null) {
@@ -462,8 +468,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 			}
 		}
 
-		HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator)
-				getFactory().createInstance(conversionContext, document, childResults);
+		HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator) childGenerator(childResults);
 		generator.pPr = pPrDirect;
 		generator.noteNumber = noteNumber; // in case we are inside a footnote/endnote
 		new TraversalUtil(p.getContent(), generator);

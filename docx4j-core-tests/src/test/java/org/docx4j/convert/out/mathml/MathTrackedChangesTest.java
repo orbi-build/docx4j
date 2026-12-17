@@ -428,6 +428,53 @@ public class MathTrackedChangesTest {
 		}
 	}
 
+	private static final String OUTER_AROUND_SDT_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"13\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<w:sdt><w:sdtPr><w:alias w:val=\"D\"/></w:sdtPr><w:sdtContent>"
+			+     "<m:oMath><m:r><m:t>SDTDEL</m:t></m:r></m:oMath>"
+			+   "</w:sdtContent></w:sdt>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"14\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<w:sdt><w:sdtPr><w:alias w:val=\"I\"/></w:sdtPr><w:sdtContent>"
+			+     "<m:oMath><m:r><m:t>SDTINS</m:t></m:r></m:oMath>"
+			+   "</w:sdtContent></w:sdt>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	/** A formula in a run-level sdt inside an outer revision is marked as the direct child is (visitor and XSLT). */
+	@Test
+	public void outerRevisionAroundContentControlInHtml() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String markup = html(paragraphPackage(OUTER_AROUND_SDT_XML), flag, TextView.MARKUP);
+			String text = visibleText(markup);
+			assertTrue("deleted formula drawn: " + text, text.contains("SDTDEL"));
+			assertTrue("inserted formula drawn: " + text, text.contains("SDTINS"));
+			assertEquals("deleted formula struck through once: " + markup,
+					1, count(markup, "horizontalstrike"));
+			assertEquals("inserted formula underlined once: " + markup,
+					1, count(markup, "<munder"));
+			assertTrue("deleted formula in the deletion colour: " + markup,
+					markup.contains("mathcolor=\"#FF0000\""));
+			assertTrue("inserted formula in the insertion colour: " + markup,
+					markup.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = html(paragraphPackage(OUTER_AROUND_SDT_XML), flag, TextView.ACCEPTED);
+			String acceptedText = visibleText(accepted);
+			assertTrue("accepted keeps the inserted formula: " + acceptedText, acceptedText.contains("SDTINS"));
+			assertFalse("accepted hides the deleted formula: " + acceptedText, acceptedText.contains("SDTDEL"));
+			assertFalse("accepted equation is plain: " + accepted,
+					accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+			String original = html(paragraphPackage(OUTER_AROUND_SDT_XML), flag, TextView.ORIGINAL);
+			String originalText = visibleText(original);
+			assertTrue("original keeps the deleted formula: " + originalText, originalText.contains("SDTDEL"));
+			assertFalse("original hides the inserted formula: " + originalText, originalText.contains("SDTINS"));
+			assertFalse("original equation is plain: " + original,
+					original.contains("horizontalstrike") || original.contains("mathcolor"));
+		}
+	}
+
 	/** The Word-produced sample survives a full load -> save -> reload. */
 	@Test
 	public void sampleDocxRoundTrips() throws Exception {
