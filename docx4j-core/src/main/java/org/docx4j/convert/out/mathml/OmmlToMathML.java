@@ -62,6 +62,10 @@ import org.docx4j.math.STStyle;
 import org.docx4j.math.STTopBot;
 import org.docx4j.model.revisions.AuthorInks;
 import org.docx4j.model.text.TextView;
+import org.docx4j.wml.CTTrackChange;
+import org.docx4j.wml.RunDel;
+import org.docx4j.wml.RunIns;
+import org.docx4j.wml.RunTrackChange;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
@@ -96,6 +100,13 @@ public class OmmlToMathML {
 	/** While a marked structure is rendered, its children are already marked by it. */
 	private boolean suppressMarks;
 
+	/** An enclosing tracked change around the whole equation (w:ins/w:del/move), or NONE. */
+	private Revision enclosing = Revision.NONE;
+	private String enclosingAuthor;
+
+	/** While testing a whole insertion's mark, whether a deletion inside it wins and needs its own mark. */
+	private boolean innerDeletionSeen;
+
 	// ---------------------------------------------------------------- public
 
 	public OmmlToMathML() {
@@ -119,6 +130,19 @@ public class OmmlToMathML {
 	/** Draw revisions in their authors' inks (AuthorInks), or with the fixed colours when null. */
 	public OmmlToMathML setAuthorInks(AuthorInks inks) {
 		this.inks = inks;
+		return this;
+	}
+
+	/**
+	 * Render the whole equation as enclosed by a tracked change: an outer w:del or w:moveFrom
+	 * (deletion) or w:ins or w:moveTo (insertion), by {@code author}.  In markup it is drawn
+	 * struck through or underlined in the revision colour; in the accepted and original views it
+	 * is hidden or shown plain by the revision type.  Combined with revisions inside the equation,
+	 * a deletion wins and no mark is doubled.
+	 */
+	public OmmlToMathML setEnclosingRevision(boolean deletion, String author) {
+		this.enclosing = deletion ? Revision.DELETED : Revision.INSERTED;
+		this.enclosingAuthor = author;
 		return this;
 	}
 
@@ -148,7 +172,11 @@ public class OmmlToMathML {
 	public Document toMathMLDocument(CTOMath oMath) throws MathConversionException {
 		newDoc();
 		Element math = math(false);
-		appendElements(math, oMath.getEGOMathElements());
+		if (enclosing != Revision.NONE) {
+			appendEnclosedElements(math, oMath.getEGOMathElements(), enclosing, enclosingAuthor);
+		} else {
+			appendElements(math, oMath.getEGOMathElements());
+		}
 		doc.appendChild(math);
 		return doc;
 	}
@@ -156,8 +184,16 @@ public class OmmlToMathML {
 	public Document toMathMLDocument(CTOMathPara oMathPara) throws MathConversionException {
 		newDoc();
 		Element math = math(true);
-		for (CTOMath oMath : oMathPara.getOMath()) {
-			appendElements(math, oMath.getEGOMathElements());
+		if (enclosing != Revision.NONE) {
+			List<Object> elements = new ArrayList<Object>();
+			for (CTOMath oMath : oMathPara.getOMath()) {
+				elements.addAll(oMath.getEGOMathElements());
+			}
+			appendEnclosedElements(math, elements, enclosing, enclosingAuthor);
+		} else {
+			for (CTOMath oMath : oMathPara.getOMath()) {
+				appendElements(math, oMath.getEGOMathElements());
+			}
 		}
 		doc.appendChild(math);
 		return doc;
@@ -187,33 +223,192 @@ public class OmmlToMathML {
 		}
 	}
 
+	/**
+	 * Renders elements inside an enclosing revision.  In markup one mark wraps the whole content
+	 * when the deletion or insertion applies to all of it; when an insertion holds a deletion, the
+	 * deletion wins there and the inner content gets its own mark re-rendered with the inner
+	 * revision taking part.
+	 */
+	private void appendEnclosedElements(Element parent, List<Object> elements,
+			Revision outer, String outerAuthor) throws MathConversionException {
+		Revision previousRevision = enclosing;
+		String previousAuthor = enclosingAuthor;
+		boolean previousSuppress = suppressMarks;
+		enclosing = outer;
+		enclosingAuthor = outerAuthor;
+		try {
+			if (view != TextView.MARKUP) {
+				appendElements(parent, elements);
+				return;
+			}
+			if (outer == Revision.DELETED) {
+				Element mrow = el("mrow");
+				suppressMarks = true;
+				appendElements(mrow, elements);
+				suppressMarks = previousSuppress;
+				appendMark(parent, Revision.DELETED, outerAuthor, mrow);
+				return;
+			}
+			innerDeletionSeen = false;
+			suppressMarks = true;
+			Element mrow = el("mrow");
+			appendElements(mrow, elements);
+			suppressMarks = previousSuppress;
+			if (!innerDeletionSeen) {
+				appendMark(parent, Revision.INSERTED, outerAuthor, mrow);
+				return;
+			}
+			appendElements(parent, elements);
+		} finally {
+			enclosing = previousRevision;
+			enclosingAuthor = previousAuthor;
+			suppressMarks = previousSuppress;
+		}
+	}
+
 	private void appendElements(Element parent, List<Object> elements)
 			throws MathConversionException {
 		for (Object o : elements) {
 			Object u = unwrap(o);
+			if (isRevisionWrapper(o, u)) {
+				appendRevisionWrapper(parent, o, u);
+				continue;
+			}
 			if (u instanceof CTR) {
 				appendRun(parent, (CTR) u);
 				continue;
 			}
 			CTCtrlPr ctrlPr = ctrlPrOf(u);
-			Revision revision = revisionOf(ctrlPr);
-			if (hidden(revision)) {
+			Revision own = revisionOf(ctrlPr);
+			if (hidden(enclosing) || hidden(own)) {
 				continue;
 			}
-			if (view == TextView.MARKUP && revision != Revision.NONE && !suppressMarks) {
-				Element mrow = el("mrow");
-				boolean previous = suppressMarks;
-				suppressMarks = true;
-				try {
-					appendStructure(mrow, u);
-				} finally {
-					suppressMarks = previous;
+			if (own == Revision.DELETED) {
+				innerDeletionSeen = true;
+			}
+			Resolved res = combine(enclosing, enclosingAuthor, own, authorOf(ctrlPr, own));
+			if (view == TextView.MARKUP && res.revision != Revision.NONE && !suppressMarks) {
+				if (own != Revision.NONE || enclosing != Revision.INSERTED) {
+					Element mrow = el("mrow");
+					boolean previous = suppressMarks;
+					suppressMarks = true;
+					try {
+						appendStructure(mrow, u);
+					} finally {
+						suppressMarks = previous;
+					}
+					appendMark(parent, res.revision, res.author, mrow);
+				} else {
+					// inherited insertion over a structure with no revision of its own: pass it to the
+					// children so that an inner deletion wins there instead of being hidden by one mark
+					appendStructure(parent, u);
 				}
-				appendMark(parent, revision, authorOf(ctrlPr, revision), mrow);
 			} else {
 				appendStructure(parent, u);
 			}
 		}
+	}
+
+	private static boolean isRevisionWrapper(Object o, Object u) {
+		if (u instanceof RunIns || u instanceof RunDel || u instanceof RunTrackChange) {
+			return true;
+		}
+		if (o instanceof JAXBElement) {
+			String name = ((JAXBElement<?>) o).getName().getLocalPart();
+			return "ins".equals(name) || "del".equals(name)
+					|| "moveTo".equals(name) || "moveFrom".equals(name);
+		}
+		return false;
+	}
+
+	private void appendRevisionWrapper(Element parent, Object o, Object u)
+			throws MathConversionException {
+		Revision revision = wrapperRevision(o, u);
+		if (revision == Revision.NONE) {
+			return;
+		}
+		if (hidden(enclosing) || hidden(revision)) {
+			return;
+		}
+		String author = u instanceof CTTrackChange ? ((CTTrackChange) u).getAuthor() : null;
+		Resolved res = combine(enclosing, enclosingAuthor, revision, author);
+		if (revision == Revision.DELETED) {
+			innerDeletionSeen = true;
+		}
+		List<Object> content = wrapperContent(u);
+		if (content == null) {
+			return;
+		}
+		if (view == TextView.MARKUP && !suppressMarks) {
+			appendEnclosedElements(parent, content, res.revision, res.author);
+			return;
+		}
+		Revision previousRevision = enclosing;
+		String previousAuthor = enclosingAuthor;
+		enclosing = res.revision;
+		enclosingAuthor = res.author;
+		try {
+			appendElements(parent, content);
+		} finally {
+			enclosing = previousRevision;
+			enclosingAuthor = previousAuthor;
+		}
+	}
+
+	private static Revision wrapperRevision(Object o, Object u) {
+		if (u instanceof RunIns) {
+			return Revision.INSERTED;
+		}
+		if (u instanceof RunDel) {
+			return Revision.DELETED;
+		}
+		if (!(u instanceof RunTrackChange) || !(o instanceof JAXBElement)) {
+			return Revision.NONE;
+		}
+		String name = ((JAXBElement<?>) o).getName().getLocalPart();
+		if ("moveTo".equals(name)) {
+			return Revision.INSERTED;
+		}
+		if ("moveFrom".equals(name)) {
+			return Revision.DELETED;
+		}
+		return Revision.NONE;
+	}
+
+	private static List<Object> wrapperContent(Object u) {
+		if (u instanceof RunIns) {
+			return ((RunIns) u).getCustomXmlOrSmartTagOrSdt();
+		}
+		if (u instanceof RunDel) {
+			return ((RunDel) u).getCustomXmlOrSmartTagOrSdt();
+		}
+		if (u instanceof RunTrackChange) {
+			return ((RunTrackChange) u).getAccOrBarOrBox();
+		}
+		return null;
+	}
+
+	/** A revision resolved against an enclosing one: a deletion wins, else the inner revision, else the outer. */
+	private static final class Resolved {
+		final Revision revision;
+		final String author;
+		Resolved(Revision revision, String author) {
+			this.revision = revision;
+			this.author = author;
+		}
+	}
+
+	private static Resolved combine(Revision outer, String outerAuthor, Revision inner, String innerAuthor) {
+		if (outer == Revision.DELETED) {
+			return new Resolved(outer, outerAuthor);
+		}
+		if (inner == Revision.DELETED) {
+			return new Resolved(inner, innerAuthor);
+		}
+		if (inner != Revision.NONE) {
+			return new Resolved(inner, innerAuthor);
+		}
+		return new Resolved(outer, outerAuthor);
 	}
 
 	/** Renders a non-run math element (its own structure, without a revision mark). */
@@ -368,14 +563,18 @@ public class OmmlToMathML {
 		collectRunContent(r.getContent(), segments);
 		for (RunSegment segment : segments) {
 			String s = segment.text.toString();
-			if (s.isEmpty()) {
+			if (s.isEmpty() || hidden(enclosing) || hidden(segment.revision)) {
 				continue;
 			}
-			boolean marked = view == TextView.MARKUP && segment.revision != Revision.NONE && !suppressMarks;
+			if (segment.revision == Revision.DELETED) {
+				innerDeletionSeen = true;
+			}
+			Resolved res = combine(enclosing, enclosingAuthor, segment.revision, segment.author);
+			boolean marked = view == TextView.MARKUP && res.revision != Revision.NONE && !suppressMarks;
 			if (marked) {
 				Element content = el("mrow");
 				appendTokens(content, s, segment.rPr);
-				appendMark(parent, segment.revision, segment.author, content);
+				appendMark(parent, res.revision, res.author, content);
 			} else {
 				appendTokens(parent, s, segment.rPr);
 			}

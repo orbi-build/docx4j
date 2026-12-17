@@ -325,8 +325,16 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 		if (settings != null && settings.getOpcPackage() instanceof org.docx4j.openpackaging.packages.WordprocessingMLPackage) {
 			pkg = (org.docx4j.openpackaging.packages.WordprocessingMLPackage) settings.getOpcPackage();
 		}
-		return converter.configure(settings, pkg);
+		converter.configure(settings, pkg);
+		if (enclosingTrackChange != null) {
+			converter.setEnclosingRevision("del".equals(enclosingTrackChange), enclosingTrackAuthor);
+		}
+		return converter;
 	}
+
+	/** The enclosing w:ins/w:del/w:moveTo/w:moveFrom while walking, {@code ins}/{@code del}, or null. */
+	private String enclosingTrackChange;
+	private String enclosingTrackAuthor;
 
 	/**
 	 * Append the converted MathML into the output, importing its {@code <math>}
@@ -604,15 +612,23 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 			// spans to the wrapper
 			Element savedP = currentP;
 			Element savedSpan = currentSpan;
+			String savedTrack = enclosingTrackChange;
+			String savedAuthor = enclosingTrackAuthor;
 			currentP = wrapper;
 			boolean deletion = "del".equals(trackElement);
 			if (deletion) deletionDepth++;
+			if (!"del".equals(enclosingTrackChange)) {
+				enclosingTrackChange = trackElement;
+				enclosingTrackAuthor = change.getAuthor();
+			}
 			try {
 				super.walkJAXBElements(o);
 			} finally {
 				if (deletion) deletionDepth--;
 				currentP = savedP;
 				currentSpan = savedSpan;
+				enclosingTrackChange = savedTrack;
+				enclosingTrackAuthor = savedAuthor;
 			}
 			return;
 		}
