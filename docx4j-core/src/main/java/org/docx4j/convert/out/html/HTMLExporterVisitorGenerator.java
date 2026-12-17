@@ -256,8 +256,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 		for (int i = 0; i < box.shapes.size(); i++) {
 			Element container = box.texts.get(i);
 			if (container==null) continue;
-			AbstractVisitorExporterGenerator<HTMLConversionContext> generator =
-					getFactory().createInstance(conversionContext, document, container);
+			AbstractVisitorExporterGenerator<HTMLConversionContext> generator = childGenerator(container);
 			new TraversalUtil(box.shapes.get(i).getTxbx().getTxbxContent().getContent(), generator);
 			HtmlShapes.phrasing(container);
 		}
@@ -280,8 +279,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 			for (int i = 0; i < box.boxes.size(); i++) {
 				Element container = box.texts.get(i);
 				if (container==null) continue;
-				AbstractVisitorExporterGenerator<HTMLConversionContext> generator =
-						getFactory().createInstance(conversionContext, document, container);
+				AbstractVisitorExporterGenerator<HTMLConversionContext> generator = childGenerator(container);
 				new TraversalUtil(box.boxes.get(i).getTxbxContent().getContent(), generator);
 				HtmlShapes.phrasing(container);
 			}
@@ -325,7 +323,24 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 		if (settings != null && settings.getOpcPackage() instanceof org.docx4j.openpackaging.packages.WordprocessingMLPackage) {
 			pkg = (org.docx4j.openpackaging.packages.WordprocessingMLPackage) settings.getOpcPackage();
 		}
-		return converter.configure(settings, pkg);
+		converter.configure(settings, pkg);
+		if (enclosingTrackChange != null) {
+			converter.setEnclosingRevision("del".equals(enclosingTrackChange), enclosingTrackAuthor);
+		}
+		return converter;
+	}
+
+	/** The enclosing w:ins/w:del/w:moveTo/w:moveFrom while walking, {@code ins}/{@code del}, or null. */
+	private String enclosingTrackChange;
+	private String enclosingTrackAuthor;
+
+	/** A generator for a nested fragment, carrying this walk's enclosing tracked change. */
+	private AbstractVisitorExporterGenerator<HTMLConversionContext> childGenerator(Node parent) {
+		HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator)
+				getFactory().createInstance(conversionContext, document, parent);
+		generator.enclosingTrackChange = enclosingTrackChange;
+		generator.enclosingTrackAuthor = enclosingTrackAuthor;
+		return generator;
 	}
 
 	/**
@@ -381,8 +396,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 
 		DocumentFragment childResults = document.createDocumentFragment();
 		if (sdt.getSdtContent()!=null) {
-			HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator)
-					getFactory().createInstance(conversionContext, document, childResults);
+			HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator) childGenerator(childResults);
 			generator.pPr = pPr; // a run-level sdt keeps its paragraph context
 			generator.noteNumber = noteNumber;
 			if (row==null) {
@@ -454,8 +468,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 			}
 		}
 
-		HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator)
-				getFactory().createInstance(conversionContext, document, childResults);
+		HTMLExporterVisitorGenerator generator = (HTMLExporterVisitorGenerator) childGenerator(childResults);
 		generator.pPr = pPrDirect;
 		generator.noteNumber = noteNumber; // in case we are inside a footnote/endnote
 		new TraversalUtil(p.getContent(), generator);
@@ -604,15 +617,23 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 			// spans to the wrapper
 			Element savedP = currentP;
 			Element savedSpan = currentSpan;
+			String savedTrack = enclosingTrackChange;
+			String savedAuthor = enclosingTrackAuthor;
 			currentP = wrapper;
 			boolean deletion = "del".equals(trackElement);
 			if (deletion) deletionDepth++;
+			if (!"del".equals(enclosingTrackChange)) {
+				enclosingTrackChange = trackElement;
+				enclosingTrackAuthor = change.getAuthor();
+			}
 			try {
 				super.walkJAXBElements(o);
 			} finally {
 				if (deletion) deletionDepth--;
 				currentP = savedP;
 				currentSpan = savedSpan;
+				enclosingTrackChange = savedTrack;
+				enclosingTrackAuthor = savedAuthor;
 			}
 			return;
 		}

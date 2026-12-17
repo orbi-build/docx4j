@@ -1,5 +1,7 @@
 package org.docx4j.convert.out.pdf;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -153,5 +155,183 @@ public class MathMLPdfTest {
 		ByteArrayOutputStream pdf = new ByteArrayOutputStream();
 		Docx4J.toPDF(reproduction(), pdf);
 		assertTrue("a PDF should be produced", pdf.size() > 3000);
+	}
+
+	// ------------------------------------------------- whole equation in an outer revision
+
+	private static final String OUTER_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"1\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMathPara><m:oMath>"
+			+     "<m:r><m:t>DEL</m:t></m:r><m:r><m:t>MATH</m:t></m:r>"
+			+     "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>"
+			+   "</m:oMath></m:oMathPara>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"2\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath>"
+			+     "<m:r><m:t>INS</m:t></m:r><m:r><m:t>MATH</m:t></m:r>"
+			+     "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>"
+			+   "</m:oMath>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	private static final String OUTER_MOVES_XML =
+			"<w:p " + NS + ">"
+			+ "<w:moveFrom w:id=\"3\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><m:t>MOVEFROM</m:t></m:r></m:oMath>"
+			+ "</w:moveFrom>"
+			+ "<w:moveTo w:id=\"4\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><m:t>MOVETO</m:t></m:r></m:oMath>"
+			+ "</w:moveTo>"
+			+ "</w:p>";
+
+	private static final String OUTER_AND_INNER_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"5\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><w:ins w:id=\"6\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+     "<m:t>BOTHDEL</m:t></w:ins></m:r></m:oMath>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"7\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><w:del w:id=\"8\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+     "<m:t>BOTHINS</m:t></w:del></m:r></m:oMath>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	private static final String OUTER_AND_INNER_VIEWS_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"9\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath>"
+			+     "<m:r><m:t>DELKEPT</m:t></m:r>"
+			+     "<m:r><w:ins w:id=\"10\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+       "<m:t>DELINNERINS</m:t></w:ins></m:r>"
+			+   "</m:oMath>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"11\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath>"
+			+     "<m:r><m:t>INSKEPT</m:t></m:r>"
+			+     "<m:r><w:del w:id=\"12\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+       "<m:t>INSINNERDEL</m:t></w:del></m:r>"
+			+   "</m:oMath>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	private WordprocessingMLPackage paragraphPackage(String pXml) throws Exception {
+		WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+		pkg.getMainDocumentPart().getContent().add(
+				(org.docx4j.wml.P) org.docx4j.XmlUtils.unmarshalString(pXml,
+						org.docx4j.jaxb.Context.jc, org.docx4j.wml.P.class));
+		return pkg;
+	}
+
+	private static int count(String s, String needle) {
+		int n = 0, i = 0;
+		while ((i = s.indexOf(needle, i)) >= 0) {
+			n++;
+			i += needle.length();
+		}
+		return n;
+	}
+
+	/** A whole equation in an outer w:del/w:ins, in FO and PDF, both routes, three views and byAuthor. */
+	@Test
+	public void outerRevisionsAreDrawnInFoAndPdf() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String fo = fo(paragraphPackage(OUTER_XML), flag, null, null);
+			String text = text(fo);
+			assertTrue("deleted formula drawn: " + text, text.contains("DELMATH"));
+			assertTrue("inserted formula drawn: " + text, text.contains("INSMATH"));
+			assertEquals("one deletion mark: " + fo, 1, count(fo, "horizontalstrike"));
+			assertEquals("one insertion mark: " + fo, 1, count(fo, "<munder"));
+			assertTrue("deleted formula in red: " + fo, fo.contains("mathcolor=\"#FF0000\""));
+			assertTrue("inserted formula in blue: " + fo, fo.contains("mathcolor=\"#0000FF\""));
+			assertJEuclidDrawsTheStrike(fo);
+
+			String byAuthor = fo(paragraphPackage(OUTER_XML), flag, "byAuthor", null);
+			assertTrue("both formulas in the author's ink: " + byAuthor,
+					count(byAuthor, "mathcolor=\"#D13438\"") == 2
+					&& !byAuthor.contains("mathcolor=\"#FF0000\"")
+					&& !byAuthor.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = fo(paragraphPackage(OUTER_XML), flag, null, org.docx4j.model.text.TextView.ACCEPTED);
+			String acceptedText = text(accepted);
+			assertTrue("accepted keeps the inserted formula: " + acceptedText, acceptedText.contains("INSMATH"));
+			assertFalse("accepted hides the deleted formula: " + acceptedText, acceptedText.contains("DELMATH"));
+			assertFalse("accepted formula is plain: " + accepted,
+					accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+			String original = fo(paragraphPackage(OUTER_XML), flag, null, org.docx4j.model.text.TextView.ORIGINAL);
+			String originalText = text(original);
+			assertTrue("original keeps the deleted formula: " + originalText, originalText.contains("DELMATH"));
+			assertFalse("original hides the inserted formula: " + originalText, originalText.contains("INSMATH"));
+			assertFalse("original formula is plain: " + original,
+					original.contains("horizontalstrike") || original.contains("mathcolor"));
+		}
+		ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+		Docx4J.toPDF(paragraphPackage(OUTER_XML), pdf);
+		assertTrue("a PDF should be produced", pdf.size() > 3000);
+	}
+
+	@Test
+	public void outerMovesAreDrawnInFoAndPdf() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String fo = fo(paragraphPackage(OUTER_MOVES_XML), flag, null, null);
+			String text = text(fo);
+			assertTrue("moved-from formula drawn: " + text, text.contains("MOVEFROM"));
+			assertTrue("moved-to formula drawn: " + text, text.contains("MOVETO"));
+			assertEquals("moved-from formula struck through: " + fo, 1, count(fo, "horizontalstrike"));
+			assertEquals("moved-to formula underlined: " + fo, 1, count(fo, "<munder"));
+			assertTrue("move colours: " + fo,
+					fo.contains("mathcolor=\"#FF0000\"") && fo.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = text(fo(paragraphPackage(OUTER_MOVES_XML), flag, null,
+					org.docx4j.model.text.TextView.ACCEPTED));
+			assertTrue("accepted keeps the moved-to formula: " + accepted, accepted.contains("MOVETO"));
+			assertFalse("accepted hides the moved-from formula: " + accepted, accepted.contains("MOVEFROM"));
+
+			String original = text(fo(paragraphPackage(OUTER_MOVES_XML), flag, null,
+					org.docx4j.model.text.TextView.ORIGINAL));
+			assertTrue("original keeps the moved-from formula: " + original, original.contains("MOVEFROM"));
+			assertFalse("original hides the moved-to formula: " + original, original.contains("MOVETO"));
+		}
+	}
+
+	@Test
+	public void outerAndInnerRevisionsDoNotDoubleMarkInFoAndPdf() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String fo = fo(paragraphPackage(OUTER_AND_INNER_XML), flag, null, null);
+			String text = text(fo);
+			assertTrue("both formulas drawn: " + text, text.contains("BOTHDEL") && text.contains("BOTHINS"));
+			assertEquals("a deletion wins over an insertion inside or outside: " + fo,
+					2, count(fo, "horizontalstrike"));
+			assertEquals("no insertion mark where deletion wins: " + fo, 0, count(fo, "<munder"));
+			assertEquals("both in the deletion colour: " + fo,
+					2, count(fo, "mathcolor=\"#FF0000\""));
+			assertFalse("no insertion colour where deletion wins: " + fo,
+					fo.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = fo(paragraphPackage(OUTER_AND_INNER_VIEWS_XML), flag, null,
+					org.docx4j.model.text.TextView.ACCEPTED);
+			String acceptedText = text(accepted);
+			assertTrue("accepted keeps the insertion outside the deletion: " + acceptedText,
+					acceptedText.contains("INSKEPT"));
+			assertFalse("accepted hides the deletion and everything inside it: " + acceptedText,
+					acceptedText.contains("DELKEPT") || acceptedText.contains("DELINNERINS"));
+			assertFalse("accepted hides the deletion inside an insertion: " + acceptedText,
+					acceptedText.contains("INSINNERDEL"));
+			assertFalse("accepted result is plain: " + accepted,
+					accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+			String original = fo(paragraphPackage(OUTER_AND_INNER_VIEWS_XML), flag, null,
+					org.docx4j.model.text.TextView.ORIGINAL);
+			String originalText = text(original);
+			assertTrue("original keeps the deletion outside the insertion: " + originalText,
+					originalText.contains("DELKEPT"));
+			assertFalse("original hides the insertion and everything inside it: " + originalText,
+					originalText.contains("INSKEPT") || originalText.contains("INSINNERDEL"));
+			assertFalse("original hides the insertion inside a deletion: " + originalText,
+					originalText.contains("DELINNERINS"));
+			assertFalse("original result is plain: " + original,
+					original.contains("horizontalstrike") || original.contains("mathcolor"));
+		}
 	}
 }

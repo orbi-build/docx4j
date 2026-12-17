@@ -259,6 +259,222 @@ public class MathTrackedChangesTest {
 		}
 	}
 
+	// ------------------------------------------------- whole equation in an outer revision
+
+	private static final String OUTER_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"1\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMathPara><m:oMath>"
+			+     "<m:r><m:t>DEL</m:t></m:r><m:r><m:t>MATH</m:t></m:r>"
+			+     "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>"
+			+   "</m:oMath></m:oMathPara>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"2\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath>"
+			+     "<m:r><m:t>INS</m:t></m:r><m:r><m:t>MATH</m:t></m:r>"
+			+     "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>"
+			+   "</m:oMath>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	private static final String OUTER_MOVES_XML =
+			"<w:p " + NS + ">"
+			+ "<w:moveFrom w:id=\"3\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><m:t>MOVEFROM</m:t></m:r></m:oMath>"
+			+ "</w:moveFrom>"
+			+ "<w:moveTo w:id=\"4\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><m:t>MOVETO</m:t></m:r></m:oMath>"
+			+ "</w:moveTo>"
+			+ "</w:p>";
+
+	private static final String OUTER_AND_INNER_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"5\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><w:ins w:id=\"6\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+     "<m:t>BOTHDEL</m:t></w:ins></m:r></m:oMath>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"7\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath><m:r><w:del w:id=\"8\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+     "<m:t>BOTHINS</m:t></w:del></m:r></m:oMath>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	private static final String OUTER_AND_INNER_VIEWS_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"9\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath>"
+			+     "<m:r><m:t>DELKEPT</m:t></m:r>"
+			+     "<m:r><w:ins w:id=\"10\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+       "<m:t>DELINNERINS</m:t></w:ins></m:r>"
+			+   "</m:oMath>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"11\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<m:oMath>"
+			+     "<m:r><m:t>INSKEPT</m:t></m:r>"
+			+     "<m:r><w:del w:id=\"12\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+       "<m:t>INSINNERDEL</m:t></w:del></m:r>"
+			+   "</m:oMath>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	private WordprocessingMLPackage paragraphPackage(String pXml) throws Exception {
+		WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+		pkg.getMainDocumentPart().getContent().add(
+				(org.docx4j.wml.P) XmlUtils.unmarshalString(pXml, Context.jc, org.docx4j.wml.P.class));
+		return pkg;
+	}
+
+	private String html(WordprocessingMLPackage pkg, int flag, TextView view) throws Exception {
+		HTMLSettings settings = new HTMLSettings();
+		settings.setOpcPackage(pkg);
+		if (view != null) settings.setView(view);
+		ByteArrayOutputStream os = new ByteArrayOutputStream();
+		Docx4J.toHTML(settings, os, flag);
+		return os.toString("UTF-8");
+	}
+
+	@Test
+	public void outerRevisionMarkupInHtml() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String html = html(paragraphPackage(OUTER_XML), flag, TextView.MARKUP);
+			String text = visibleText(html);
+			assertTrue("deleted formula drawn: " + text, text.contains("DELMATH"));
+			assertTrue("inserted formula drawn: " + text, text.contains("INSMATH"));
+			assertTrue("deleted formula struck through: " + html, html.contains("horizontalstrike"));
+			assertEquals("one deletion mark: " + html, 1, count(html, "horizontalstrike"));
+			assertTrue("deleted formula in the deletion colour: " + html, html.contains("mathcolor=\"#FF0000\""));
+			assertTrue("inserted formula underlined: " + html, html.contains("<munder"));
+			assertEquals("one insertion mark: " + html, 1, count(html, "<munder"));
+			assertTrue("inserted formula in the insertion colour: " + html, html.contains("mathcolor=\"#0000FF\""));
+		}
+	}
+
+	@Test
+	public void outerRevisionViewsInHtml() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String accepted = html(paragraphPackage(OUTER_XML), flag, TextView.ACCEPTED);
+			String acceptedText = visibleText(accepted);
+			assertTrue("accepted keeps the inserted formula: " + acceptedText, acceptedText.contains("INSMATH"));
+			assertFalse("accepted hides the deleted formula: " + acceptedText, acceptedText.contains("DELMATH"));
+			assertFalse("accepted equation is plain: " + accepted,
+					accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+			String original = html(paragraphPackage(OUTER_XML), flag, TextView.ORIGINAL);
+			String originalText = visibleText(original);
+			assertTrue("original keeps the deleted formula: " + originalText, originalText.contains("DELMATH"));
+			assertFalse("original hides the inserted formula: " + originalText, originalText.contains("INSMATH"));
+			assertFalse("original equation is plain: " + original,
+					original.contains("horizontalstrike") || original.contains("mathcolor"));
+		}
+	}
+
+	@Test
+	public void outerMovesInHtml() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String markup = html(paragraphPackage(OUTER_MOVES_XML), flag, TextView.MARKUP);
+			String text = visibleText(markup);
+			assertTrue("moved-from formula drawn: " + text, text.contains("MOVEFROM"));
+			assertTrue("moved-to formula drawn: " + text, text.contains("MOVETO"));
+			assertEquals("moved-from formula struck through: " + markup, 1, count(markup, "horizontalstrike"));
+			assertEquals("moved-to formula underlined: " + markup, 1, count(markup, "<munder"));
+			assertTrue("move colours: " + markup,
+					markup.contains("mathcolor=\"#FF0000\"") && markup.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = visibleText(html(paragraphPackage(OUTER_MOVES_XML), flag, TextView.ACCEPTED));
+			assertTrue("accepted keeps the moved-to formula: " + accepted, accepted.contains("MOVETO"));
+			assertFalse("accepted hides the moved-from formula: " + accepted, accepted.contains("MOVEFROM"));
+
+			String original = visibleText(html(paragraphPackage(OUTER_MOVES_XML), flag, TextView.ORIGINAL));
+			assertTrue("original keeps the moved-from formula: " + original, original.contains("MOVEFROM"));
+			assertFalse("original hides the moved-to formula: " + original, original.contains("MOVETO"));
+		}
+	}
+
+	@Test
+	public void outerAndInnerRevisionsDoNotDoubleMarkInHtml() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String markup = html(paragraphPackage(OUTER_AND_INNER_XML), flag, TextView.MARKUP);
+			String text = visibleText(markup);
+			assertTrue("both formulas drawn: " + text, text.contains("BOTHDEL") && text.contains("BOTHINS"));
+			assertEquals("a deletion wins over an insertion inside or outside: " + markup,
+					2, count(markup, "horizontalstrike"));
+			assertEquals("no insertion mark where deletion wins: " + markup, 0, count(markup, "<munder"));
+			assertEquals("both in the deletion colour: " + markup,
+					2, count(markup, "mathcolor=\"#FF0000\""));
+			assertFalse("no insertion colour where deletion wins: " + markup,
+					markup.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = html(paragraphPackage(OUTER_AND_INNER_VIEWS_XML), flag, TextView.ACCEPTED);
+			String acceptedText = visibleText(accepted);
+			assertTrue("accepted keeps the insertion outside the deletion: " + acceptedText,
+					acceptedText.contains("INSKEPT"));
+			assertFalse("accepted hides the deletion and everything inside it: " + acceptedText,
+					acceptedText.contains("DELKEPT") || acceptedText.contains("DELINNERINS"));
+			assertFalse("accepted hides the deletion inside an insertion: " + acceptedText,
+					acceptedText.contains("INSINNERDEL"));
+			assertFalse("accepted result is plain: " + accepted,
+					accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+			String original = html(paragraphPackage(OUTER_AND_INNER_VIEWS_XML), flag, TextView.ORIGINAL);
+			String originalText = visibleText(original);
+			assertTrue("original keeps the deletion outside the insertion: " + originalText,
+					originalText.contains("DELKEPT"));
+			assertFalse("original hides the insertion and everything inside it: " + originalText,
+					originalText.contains("INSKEPT") || originalText.contains("INSINNERDEL"));
+			assertFalse("original hides the insertion inside a deletion: " + originalText,
+					originalText.contains("DELINNERINS"));
+			assertFalse("original result is plain: " + original,
+					original.contains("horizontalstrike") || original.contains("mathcolor"));
+		}
+	}
+
+	private static final String OUTER_AROUND_SDT_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"13\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<w:sdt><w:sdtPr><w:alias w:val=\"D\"/></w:sdtPr><w:sdtContent>"
+			+     "<m:oMath><m:r><m:t>SDTDEL</m:t></m:r></m:oMath>"
+			+   "</w:sdtContent></w:sdt>"
+			+ "</w:del>"
+			+ "<w:ins w:id=\"14\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<w:sdt><w:sdtPr><w:alias w:val=\"I\"/></w:sdtPr><w:sdtContent>"
+			+     "<m:oMath><m:r><m:t>SDTINS</m:t></m:r></m:oMath>"
+			+   "</w:sdtContent></w:sdt>"
+			+ "</w:ins>"
+			+ "</w:p>";
+
+	/** A formula in a run-level sdt inside an outer revision is marked as the direct child is (visitor and XSLT). */
+	@Test
+	public void outerRevisionAroundContentControlInHtml() throws Exception {
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			String markup = html(paragraphPackage(OUTER_AROUND_SDT_XML), flag, TextView.MARKUP);
+			String text = visibleText(markup);
+			assertTrue("deleted formula drawn: " + text, text.contains("SDTDEL"));
+			assertTrue("inserted formula drawn: " + text, text.contains("SDTINS"));
+			assertEquals("deleted formula struck through once: " + markup,
+					1, count(markup, "horizontalstrike"));
+			assertEquals("inserted formula underlined once: " + markup,
+					1, count(markup, "<munder"));
+			assertTrue("deleted formula in the deletion colour: " + markup,
+					markup.contains("mathcolor=\"#FF0000\""));
+			assertTrue("inserted formula in the insertion colour: " + markup,
+					markup.contains("mathcolor=\"#0000FF\""));
+
+			String accepted = html(paragraphPackage(OUTER_AROUND_SDT_XML), flag, TextView.ACCEPTED);
+			String acceptedText = visibleText(accepted);
+			assertTrue("accepted keeps the inserted formula: " + acceptedText, acceptedText.contains("SDTINS"));
+			assertFalse("accepted hides the deleted formula: " + acceptedText, acceptedText.contains("SDTDEL"));
+			assertFalse("accepted equation is plain: " + accepted,
+					accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+			String original = html(paragraphPackage(OUTER_AROUND_SDT_XML), flag, TextView.ORIGINAL);
+			String originalText = visibleText(original);
+			assertTrue("original keeps the deleted formula: " + originalText, originalText.contains("SDTDEL"));
+			assertFalse("original hides the inserted formula: " + originalText, originalText.contains("SDTINS"));
+			assertFalse("original equation is plain: " + original,
+					original.contains("horizontalstrike") || original.contains("mathcolor"));
+		}
+	}
+
 	/** The Word-produced sample survives a full load -> save -> reload. */
 	@Test
 	public void sampleDocxRoundTrips() throws Exception {
