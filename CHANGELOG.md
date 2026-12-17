@@ -2,6 +2,13 @@ CHANGELOG
 =========
 
 
+Changes in Version 17.3.10
+--------------------------
+
+### Math
+- Tracked changes in equations are drawn in PDF and HTML output in the conversion's revision view: in markup, deleted math is struck through and inserted math underlined in the revision colour (or the author's ink with `docx4j.convert.out.fo.revisions.colour=byAuthor`), while the accepted and original views keep only insertions or only deletions (plutext/docx4j#710).
+
+
 Version 17.3.9
 ===============
 

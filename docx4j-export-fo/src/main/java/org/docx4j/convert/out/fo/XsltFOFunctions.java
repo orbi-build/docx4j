@@ -1724,8 +1724,7 @@ public class XsltFOFunctions {
 
 		if (org.docx4j.convert.out.fo.renderers.FORendererApacheFOP.isMathMLRendererAvailable()) {
 			try {
-				org.docx4j.convert.out.mathml.OmmlToMathML converter =
-						new org.docx4j.convert.out.mathml.OmmlToMathML();
+				org.docx4j.convert.out.mathml.OmmlToMathML converter = mathConverter(context);
 				Document mathDoc;
 				if (omml instanceof org.docx4j.math.CTOMathPara) {
 					mathDoc = converter.toMathMLDocument((org.docx4j.math.CTOMathPara) omml);
@@ -1749,6 +1748,21 @@ public class XsltFOFunctions {
 		}
 		return frag;
     }
+
+    /** The OMML converter set to this conversion's revision view and (where byAuthor) its authors' inks. */
+    private static org.docx4j.convert.out.mathml.OmmlToMathML mathConverter(FOConversionContext context) {
+		org.docx4j.convert.out.mathml.OmmlToMathML converter =
+				new org.docx4j.convert.out.mathml.OmmlToMathML();
+		if (context == null) {
+			return converter;
+		}
+		org.docx4j.convert.out.AbstractConversionSettings settings = context.getConversionSettings();
+		WordprocessingMLPackage pkg = context.getWmlPackage();
+		if (settings != null && settings.getOpcPackage() instanceof WordprocessingMLPackage) {
+			pkg = (WordprocessingMLPackage) settings.getOpcPackage();
+		}
+		return converter.configure(settings, pkg);
+	}
 
     /** Plain text of an OMath/OMathPara, for the no-renderer / failure fallback. */
     private static String mathText(Object omml) {

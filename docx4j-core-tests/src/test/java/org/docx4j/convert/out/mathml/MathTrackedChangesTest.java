@@ -1,18 +1,29 @@
 package org.docx4j.convert.out.mathml;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.Arrays;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.docx4j.Docx4J;
 import org.docx4j.XmlUtils;
+import org.docx4j.convert.out.HTMLSettings;
 import org.docx4j.jaxb.Context;
 import org.docx4j.math.CTOMath;
+import org.docx4j.model.revisions.AuthorInks;
+import org.docx4j.model.text.TextView;
 import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
 import org.docx4j.utils.ResourceUtils;
 import org.junit.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 /**
  * CR-010 / issue 348: tracked changes inside equations.  Word wraps math run
@@ -59,15 +70,193 @@ public class MathTrackedChangesTest {
 		assertTrue("m:rPr inside the wrapper lost", xml.contains("m:val=\"p\""));
 	}
 
-	/** MathML output is the accepted-revisions view: ins in, del out. */
+	private static final String MML_NS = "http://www.w3.org/1998/Math/MathML";
+
+	private static String visibleText(String xmlOrHtml) {
+		return xmlOrHtml.replaceAll("<[^>]*>", "").replaceAll("\\s", "");
+	}
+
+	private static Document parse(String mathML) throws Exception {
+		DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		return dbf.newDocumentBuilder().parse(
+				new ByteArrayInputStream(mathML.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+	}
+
+	/** The markup view keeps both revisions and marks them as body revisions are marked. */
+	@Test
+	public void markupViewKeepsAndMarksInsertionsAndDeletions() throws Exception {
+		String mathML = new OmmlToMathML().toMathMLString(unmarshal());
+		String text = visibleText(mathML);
+		assertTrue("kept text missing: " + text, text.contains("kept"));
+		assertTrue("w:ins content missing from markup MathML: " + text, text.contains("inserted"));
+		assertTrue("w:del content missing from markup MathML: " + text, text.contains("deleted"));
+
+		Document doc = parse(mathML);
+		NodeList strikes = doc.getElementsByTagNameNS(MML_NS, "menclose");
+		assertEquals("one deleted run struck through: " + mathML, 1, strikes.getLength());
+		Element strike = (Element) strikes.item(0);
+		assertEquals("horizontalstrike", strike.getAttribute("notation"));
+		assertEquals("#FF0000", strike.getAttribute("mathcolor"));
+		assertTrue("the stricken content is the deleted text: " + strike.getTextContent(),
+				strike.getTextContent().contains("deleted"));
+
+		NodeList unders = doc.getElementsByTagNameNS(MML_NS, "munder");
+		assertTrue("inserted run underlined: " + mathML, unders.getLength() >= 1);
+		boolean foundInserted = false;
+		for (int i = 0; i < unders.getLength(); i++) {
+			Element under = (Element) unders.item(i);
+			if ("#0000FF".equals(under.getAttribute("mathcolor"))
+					&& under.getTextContent().contains("inserted")) {
+				foundInserted = true;
+			}
+		}
+		assertTrue("inserted run underlined in blue: " + mathML, foundInserted);
+	}
+
+	/** The accepted-revisions view: ins in, del out. */
 	@Test
 	public void mathMLAcceptedRevisionsView() throws Exception {
-		String mathML = new OmmlToMathML().toMathMLString(unmarshal());
+		String mathML = new OmmlToMathML(TextView.ACCEPTED).toMathMLString(unmarshal());
 		// letters are tokenised into per-character mi elements: compare text
-		String text = mathML.replaceAll("<[^>]*>", "").replaceAll("\\s", "");
+		String text = visibleText(mathML);
 		assertTrue(text, text.contains("kept"));
 		assertTrue("w:ins content missing from MathML: " + text, text.contains("inserted"));
 		assertFalse("w:del content rendered in MathML: " + text, text.contains("deleted"));
+		assertFalse("accepted view has no revision mark: " + mathML,
+				mathML.contains("horizontalstrike") || mathML.contains("mathcolor"));
+	}
+
+	/** The original view: del in, ins out. */
+	@Test
+	public void mathMLOriginalRevisionsView() throws Exception {
+		String mathML = new OmmlToMathML(TextView.ORIGINAL).toMathMLString(unmarshal());
+		String text = visibleText(mathML);
+		assertTrue(text, text.contains("kept"));
+		assertTrue("w:del content missing from original MathML: " + text, text.contains("deleted"));
+		assertFalse("w:ins content rendered in original MathML: " + text, text.contains("inserted"));
+		assertFalse("original view has no revision mark: " + mathML,
+				mathML.contains("horizontalstrike") || mathML.contains("mathcolor"));
+	}
+
+	/** By author, both revisions take their author's ink from AuthorInks. */
+	@Test
+	public void markupViewUsesAuthorInks() throws Exception {
+		AuthorInks inks = AuthorInks.of(Arrays.asList("a"), null, false);
+		String mathML = new OmmlToMathML(TextView.MARKUP, inks).toMathMLString(unmarshal());
+		String expected = "#" + inks.hex("a");
+		assertEquals("#D13438", expected);
+		Document doc = parse(mathML);
+		NodeList strikes = doc.getElementsByTagNameNS(MML_NS, "menclose");
+		assertEquals(1, strikes.getLength());
+		assertEquals(expected, ((Element) strikes.item(0)).getAttribute("mathcolor"));
+		NodeList unders = doc.getElementsByTagNameNS(MML_NS, "munder");
+		boolean inserted = false;
+		for (int i = 0; i < unders.getLength(); i++) {
+			if (expected.equals(((Element) unders.item(i)).getAttribute("mathcolor"))) inserted = true;
+		}
+		assertTrue("inserted run in the author's ink: " + mathML, inserted);
+	}
+
+	private static final String STRUCTURES_XML =
+			"<m:oMath " + NS + ">"
+			+ "<m:rad><m:radPr><m:ctrlPr>"
+			+   "<w:del w:id=\"11\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><w:rPr/></w:del>"
+			+ "</m:ctrlPr></m:radPr><m:deg/><m:e>"
+			+   "<m:r><w:del w:id=\"12\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><m:t>x</m:t></w:del></m:r>"
+			+ "</m:e></m:rad>"
+			+ "<m:phant><m:phantPr><m:ctrlPr>"
+			+   "<w:ins w:id=\"13\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><w:rPr/></w:ins>"
+			+ "</m:ctrlPr></m:phantPr><m:e>"
+			+   "<m:r><w:ins w:id=\"14\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><m:t>y</m:t></w:ins></m:r>"
+			+ "</m:e></m:phant>"
+			+ "<m:f><m:fPr><m:ctrlPr>"
+			+   "<w:del w:id=\"15\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><w:rPr/></w:del>"
+			+ "</m:ctrlPr></m:fPr><m:num>"
+			+   "<m:r><w:del w:id=\"16\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><m:t>1</m:t></w:del></m:r>"
+			+ "</m:num><m:den>"
+			+   "<m:r><w:del w:id=\"17\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"><m:t>2</m:t></w:del></m:r>"
+			+ "</m:den></m:f>"
+			+ "</m:oMath>";
+
+	private CTOMath unmarshalStructures() throws Exception {
+		return (CTOMath) XmlUtils.unwrap(
+				XmlUtils.unmarshalString(STRUCTURES_XML, Context.jc, CTOMath.class));
+	}
+
+	/** Structures deleted/inserted through m:ctrlPr follow the same three views. */
+	@Test
+	public void structuresFollowTheRevisionView() throws Exception {
+		String markup = new OmmlToMathML().toMathMLString(unmarshalStructures());
+		String text = visibleText(markup);
+		assertTrue("deleted radical kept: " + text, text.contains("x"));
+		assertTrue("inserted phantom kept: " + text, text.contains("y"));
+		assertTrue("deleted fraction kept: " + text, text.contains("1") && text.contains("2"));
+		assertEquals("deleted radical and fraction struck through: " + markup,
+				2, count(markup, "notation=\"horizontalstrike\""));
+		assertTrue("inserted phantom underlined: " + markup, markup.contains("<munder"));
+		assertTrue("revision colours: " + markup,
+				markup.contains("mathcolor=\"#FF0000\"") && markup.contains("mathcolor=\"#0000FF\""));
+
+		String accepted = new OmmlToMathML(TextView.ACCEPTED).toMathMLString(unmarshalStructures());
+		String acceptedText = visibleText(accepted);
+		assertFalse("deleted radical omitted: " + acceptedText, acceptedText.contains("x"));
+		assertTrue("inserted phantom kept: " + acceptedText, acceptedText.contains("y"));
+		assertFalse("deleted fraction omitted: " + acceptedText,
+				acceptedText.contains("1") || acceptedText.contains("2"));
+		assertFalse("accepted has no mark: " + accepted,
+				accepted.contains("horizontalstrike") || accepted.contains("mathcolor"));
+
+		String original = new OmmlToMathML(TextView.ORIGINAL).toMathMLString(unmarshalStructures());
+		String originalText = visibleText(original);
+		assertTrue("deleted radical kept: " + originalText, originalText.contains("x"));
+		assertFalse("inserted phantom omitted: " + originalText, originalText.contains("y"));
+		assertTrue("deleted fraction kept: " + originalText,
+				originalText.contains("1") && originalText.contains("2"));
+		assertFalse("original has no mark: " + original,
+				original.contains("horizontalstrike") || original.contains("mathcolor"));
+	}
+
+	private static int count(String s, String needle) {
+		int n = 0, i = 0;
+		while ((i = s.indexOf(needle, i)) >= 0) {
+			n++;
+			i += needle.length();
+		}
+		return n;
+	}
+
+	private static final String REPRO_P_XML =
+			"<w:p " + NS + ">"
+			+ "<w:del w:id=\"1\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+   "<w:r><w:delText xml:space=\"preserve\">Case 1: </w:delText></w:r>"
+			+ "</w:del>"
+			+ "<m:oMath>"
+			+   "<m:r><w:del w:id=\"2\" w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\">"
+			+     "<w:rPr><w:rFonts w:ascii=\"Cambria Math\" w:hAnsi=\"Cambria Math\"/></w:rPr>"
+			+     "<m:t>a+b</m:t>"
+			+   "</w:del></m:r>"
+			+ "</m:oMath>"
+			+ "</w:p>";
+
+	/** The upstream issue's reproduction paragraph, through the HTML conversion. */
+	@Test
+	public void reproductionParagraphIsDrawnWithTheDeletedMathStruckThrough() throws Exception {
+		WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+		pkg.getMainDocumentPart().getContent().add(
+				(org.docx4j.wml.P) XmlUtils.unmarshalString(REPRO_P_XML, Context.jc, org.docx4j.wml.P.class));
+		for (int flag : new int[] { Docx4J.FLAG_EXPORT_PREFER_NONXSL, Docx4J.FLAG_EXPORT_PREFER_XSL }) {
+			HTMLSettings settings = new HTMLSettings();
+			settings.setOpcPackage(pkg);
+			ByteArrayOutputStream os = new ByteArrayOutputStream();
+			Docx4J.toHTML(settings, os, flag);
+			String html = os.toString("UTF-8");
+			String text = visibleText(html);
+			assertTrue("deletion text drawn: " + text, text.contains("Case1:"));
+			assertTrue("deleted formula drawn: " + text, text.contains("a+b"));
+			assertTrue("deleted formula struck through: " + html, html.contains("horizontalstrike"));
+			assertTrue("deleted formula in the deletion colour: " + html, html.contains("mathcolor=\"#FF0000\""));
+		}
 	}
 
 	/** The Word-produced sample survives a full load -> save -> reload. */

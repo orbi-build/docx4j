@@ -210,8 +210,7 @@ public class XsltHTMLFunctions {
 			u.setEventHandler(new org.docx4j.jaxb.JaxbValidationEventHandler());
 			Object jaxb = XmlUtils.unwrap(u.unmarshal(n));
 
-			org.docx4j.convert.out.mathml.OmmlToMathML converter =
-					new org.docx4j.convert.out.mathml.OmmlToMathML();
+			org.docx4j.convert.out.mathml.OmmlToMathML converter = mathConverter(context);
 			org.w3c.dom.Document mathDoc;
 			if (jaxb instanceof org.docx4j.math.CTOMathPara) {
 				mathDoc = converter.toMathMLDocument((org.docx4j.math.CTOMathPara) jaxb);
@@ -231,6 +230,21 @@ public class XsltHTMLFunctions {
 			context.getLog().warn("OMML->MathML failed; omitting equation: " + e.getMessage());
 			return null;
 		}
+	}
+
+	/** The OMML converter set to this conversion's revision view and (where byAuthor) its authors' inks. */
+	private static org.docx4j.convert.out.mathml.OmmlToMathML mathConverter(HTMLConversionContext context) {
+		org.docx4j.convert.out.mathml.OmmlToMathML converter =
+				new org.docx4j.convert.out.mathml.OmmlToMathML();
+		if (context == null) {
+			return converter;
+		}
+		org.docx4j.convert.out.AbstractConversionSettings settings = context.getConversionSettings();
+		org.docx4j.openpackaging.packages.WordprocessingMLPackage pkg = context.getWmlPackage();
+		if (settings != null && settings.getOpcPackage() instanceof org.docx4j.openpackaging.packages.WordprocessingMLPackage) {
+			pkg = (org.docx4j.openpackaging.packages.WordprocessingMLPackage) settings.getOpcPackage();
+		}
+		return converter.configure(settings, pkg);
 	}
 
 	/**
