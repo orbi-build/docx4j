@@ -1731,6 +1731,7 @@ public class XsltFOFunctions {
 				} else {
 					mathDoc = converter.toMathMLDocument((org.docx4j.math.CTOMath) omml);
 				}
+				addJEUclidStrike(mathDoc.getDocumentElement());
 				Element ifo = document.createElementNS(
 						"http://www.w3.org/1999/XSL/Format", "fo:instream-foreign-object");
 				ifo.appendChild(document.importNode(mathDoc.getDocumentElement(), true));
@@ -1747,6 +1748,30 @@ public class XsltFOFunctions {
 			frag.appendChild(document.createTextNode(text));
 		}
 		return frag;
+    }
+
+    /**
+     * JEuclid 3.1.14 cannot draw a menclose's horizontalstrike (it logs "Unsupported notation" and lays the
+     * content out plain), so around each one put the diagonal strikes it does draw: a deleted part is then
+     * struck through in the PDF too, in its revision colour.
+     */
+    private static void addJEUclidStrike(Element math) {
+		NodeList encloses = math.getElementsByTagNameNS(
+				org.docx4j.convert.out.mathml.OmmlToMathML.MML_NS, "menclose");
+		for (int i = 0; i < encloses.getLength(); i++) {
+			Element menclose = (Element) encloses.item(i);
+			String notation = menclose.getAttribute("notation");
+			if (!notation.contains("horizontalstrike") || notation.contains("downdiagonalstrike")) {
+				continue;
+			}
+			Element strike = menclose.getOwnerDocument().createElementNS(
+					org.docx4j.convert.out.mathml.OmmlToMathML.MML_NS, "menclose");
+			strike.setAttribute("notation", "updiagonalstrike downdiagonalstrike");
+			while (menclose.getFirstChild() != null) {
+				strike.appendChild(menclose.getFirstChild());
+			}
+			menclose.appendChild(strike);
+		}
     }
 
     /** The OMML converter set to this conversion's revision view and (where byAuthor) its authors' inks. */
