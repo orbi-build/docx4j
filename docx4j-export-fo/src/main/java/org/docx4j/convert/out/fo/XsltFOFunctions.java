@@ -1752,13 +1752,16 @@ public class XsltFOFunctions {
 
     /**
      * Adapts the menclose notations JEuclid 3.1.14 cannot draw, so revisions are still drawn in PDF.
-     * It logs "Unsupported notation" and lays the content out plain for both horizontalstrike and
-     * bottom (its Menclose implements only radical, longdiv, updiagonalstrike, downdiagonalstrike
-     * and actuarial).  For horizontalstrike, wrap the content in the diagonal strikes JEuclid draws,
-     * so a deleted part is struck through in its revision colour.  For bottom (an inserted part's
-     * underline), wrap the content in a two-row table with a solid rowline and a zero-height second
-     * row: JEuclid draws that rowline as one continuous horizontal line, in the inherited mathcolor,
-     * with no underscore text character.
+     * JEuclid 3.1.14's Menclose implements only radical, longdiv, updiagonalstrike,
+     * downdiagonalstrike and actuarial (MathMLPdfTest records each notation's rendering): it logs
+     * "Unsupported notation" and lays the content out plain for both horizontalstrike and bottom.
+     * Word draws a horizontal strike for a deletion, but JEuclid cannot draw a horizontal line
+     * through arbitrary content (its mtable rowline draws only at row boundaries), so keep the
+     * standard horizontalstrike notation and put inside it the diagonal strikes JEuclid draws
+     * (updiagonalstrike downdiagonalstrike): the deleted part is crossed out in its revision
+     * colour.  For bottom (an inserted part's underline), wrap the content in a two-row table with
+     * a solid rowline and a zero-height second row: JEuclid draws that rowline as one continuous
+     * horizontal line, in the inherited mathcolor, with no underscore text character.
      */
     private static void addJEUclidNotations(Element math) {
 		String mml = org.docx4j.convert.out.mathml.OmmlToMathML.MML_NS;
