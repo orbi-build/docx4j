@@ -68,6 +68,9 @@ Changes in Version 17.3.9
 ### HTML output
 - Touching tables are written as one table, as for PDF, and a table's outer border is written on its edge cells only.
 
+### Math
+- Tracked changes in equations are drawn in PDF and HTML output in the conversion's revision view: in markup, deleted math is struck through and inserted math underlined in the revision colour (or the author's ink with `docx4j.convert.out.fo.revisions.colour=byAuthor`), while the accepted and original views keep only insertions or only deletions (plutext/docx4j#710).
+
 ### Markdown
 - Importing Markdown, two tables in a row stay two tables when Word opens the document (CR-098).
 

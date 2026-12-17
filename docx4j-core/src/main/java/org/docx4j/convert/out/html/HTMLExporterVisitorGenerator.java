@@ -300,7 +300,7 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 
 	private org.w3c.dom.Document convertMath(org.docx4j.math.CTOMath oMath) {
 		try {
-			return new org.docx4j.convert.out.mathml.OmmlToMathML().toMathMLDocument(oMath);
+			return mathConverter().toMathMLDocument(oMath);
 		} catch (org.docx4j.convert.out.mathml.MathConversionException e) {
 			getLog().warn("OMML->MathML failed; emitting equation text instead: " + e.getMessage());
 			return null;
@@ -309,11 +309,23 @@ public class HTMLExporterVisitorGenerator extends AbstractVisitorExporterGenerat
 
 	private org.w3c.dom.Document convertMath(org.docx4j.math.CTOMathPara oMathPara) {
 		try {
-			return new org.docx4j.convert.out.mathml.OmmlToMathML().toMathMLDocument(oMathPara);
+			return mathConverter().toMathMLDocument(oMathPara);
 		} catch (org.docx4j.convert.out.mathml.MathConversionException e) {
 			getLog().warn("OMML->MathML failed; emitting equation text instead: " + e.getMessage());
 			return null;
 		}
+	}
+
+	/** The OMML converter set to this conversion's revision view and (where byAuthor) its authors' inks. */
+	private org.docx4j.convert.out.mathml.OmmlToMathML mathConverter() {
+		org.docx4j.convert.out.mathml.OmmlToMathML converter =
+				new org.docx4j.convert.out.mathml.OmmlToMathML();
+		org.docx4j.convert.out.AbstractConversionSettings settings = conversionContext.getConversionSettings();
+		org.docx4j.openpackaging.packages.WordprocessingMLPackage pkg = conversionContext.getWmlPackage();
+		if (settings != null && settings.getOpcPackage() instanceof org.docx4j.openpackaging.packages.WordprocessingMLPackage) {
+			pkg = (org.docx4j.openpackaging.packages.WordprocessingMLPackage) settings.getOpcPackage();
+		}
+		return converter.configure(settings, pkg);
 	}
 
 	/**
