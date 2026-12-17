@@ -4,11 +4,21 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.awt.geom.Point2D;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.docx4j.Docx4J;
 import org.docx4j.convert.out.FOSettings;
 import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
@@ -130,6 +140,11 @@ public class MathMLPdfTest {
 		}
 		assertTrue("the FO carries the equation's MathML"
 				+ (requiredText == null ? "" : " containing " + requiredText), math != null);
+		return renderSvg(math);
+	}
+
+	/** Renders one MathML element with JEuclid (as jeuclid-fop does), returning the SVG. */
+	private static String renderSvg(org.w3c.dom.Element math) throws Exception {
 		ByteArrayOutputStream svg = new ByteArrayOutputStream();
 		net.sourceforge.jeuclid.converter.Converter.getInstance().convert(math, svg,
 				net.sourceforge.jeuclid.converter.Converter.TYPE_SVG,
@@ -137,10 +152,78 @@ public class MathMLPdfTest {
 		return svg.toString("UTF-8");
 	}
 
+	/** Renders a bare MathML menclose with {@code notation} and a red mathcolor through JEuclid. */
+	private static String jeuclidMencloseSvg(String notation) throws Exception {
+		String mathMl = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">"
+				+ "<menclose notation=\"" + notation + "\" mathcolor=\"red\">"
+				+ "<mi>a</mi><mo>+</mo><mi>b</mi></menclose></math>";
+		javax.xml.parsers.DocumentBuilderFactory dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		org.w3c.dom.Document doc = dbf.newDocumentBuilder().parse(
+				new ByteArrayInputStream(mathMl.getBytes(StandardCharsets.UTF_8)));
+		return renderSvg(doc.getDocumentElement());
+	}
+
+	/** The SVG's {@code <line>} elements. */
+	private static List<org.w3c.dom.Element> svgLines(String svgText) throws Exception {
+		javax.xml.parsers.DocumentBuilderFactory dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		org.w3c.dom.Document svg = dbf.newDocumentBuilder().parse(
+				new ByteArrayInputStream(svgText.getBytes(StandardCharsets.UTF_8)));
+		org.w3c.dom.NodeList lines = svg.getElementsByTagNameNS("http://www.w3.org/2000/svg", "line");
+		List<org.w3c.dom.Element> result = new ArrayList<org.w3c.dom.Element>();
+		for (int i = 0; i < lines.getLength(); i++) {
+			result.add((org.w3c.dom.Element) lines.item(i));
+		}
+		return result;
+	}
+
+	private static boolean isDiagonal(org.w3c.dom.Element line) {
+		return !line.getAttribute("x1").equals(line.getAttribute("x2"))
+				&& !line.getAttribute("y1").equals(line.getAttribute("y2"));
+	}
+
+	/**
+	 * JEuclid 3.1.14's Menclose implements only radical, longdiv, updiagonalstrike,
+	 * downdiagonalstrike and actuarial.  Recorded by rendering each notation directly:
+	 * horizontalstrike and bottom are ignored (the content is drawn plain, with no line),
+	 * updiagonalstrike draws one rising diagonal, downdiagonalstrike one falling diagonal, and
+	 * both together draw two diagonals (the fallback addJEUclidNotations uses for a deletion).
+	 */
+	@Test
+	public void jeuclid314MencloseNotationRenderingIsRecorded() throws Exception {
+		String horizontalStrike = jeuclidMencloseSvg("horizontalstrike");
+		assertEquals("JEuclid 3.1.14 ignores horizontalstrike (lays content out plain):\n"
+				+ horizontalStrike, 0, svgLines(horizontalStrike).size());
+		String bottom = jeuclidMencloseSvg("bottom");
+		assertEquals("JEuclid 3.1.14 ignores bottom (lays content out plain):\n" + bottom,
+				0, svgLines(bottom).size());
+
+		List<org.w3c.dom.Element> up = svgLines(jeuclidMencloseSvg("updiagonalstrike"));
+		assertEquals("JEuclid 3.1.14 draws updiagonalstrike as one line", 1, up.size());
+		assertTrue("updiagonalstrike is a diagonal line", isDiagonal(up.get(0)));
+		List<org.w3c.dom.Element> down = svgLines(jeuclidMencloseSvg("downdiagonalstrike"));
+		assertEquals("JEuclid 3.1.14 draws downdiagonalstrike as one line", 1, down.size());
+		assertTrue("downdiagonalstrike is a diagonal line", isDiagonal(down.get(0)));
+		List<org.w3c.dom.Element> both = svgLines(
+				jeuclidMencloseSvg("updiagonalstrike downdiagonalstrike"));
+		assertEquals("JEuclid 3.1.14 draws both diagonals as the two-line fallback", 2, both.size());
+		assertTrue("both fallback lines are diagonal",
+				isDiagonal(both.get(0)) && isDiagonal(both.get(1)));
+	}
+
 	/** Renders the FO's MathML with JEuclid (as jeuclid-fop does) and checks the strike is drawn in red. */
 	private static void assertJEuclidDrawsTheStrike(String fo) throws Exception {
+		assertTrue("the FO keeps horizontalstrike and adds JEuclid's two diagonals inside it: " + fo,
+				fo.contains("notation=\"horizontalstrike\"")
+				&& fo.contains("notation=\"updiagonalstrike downdiagonalstrike\""));
 		String svgText = jeuclidSvg(fo);
-		assertTrue("JEuclid draws the deleted formula's strike:\n" + svgText, svgText.contains("<line"));
+		int diagonals = 0;
+		for (org.w3c.dom.Element line : svgLines(svgText)) {
+			if (isDiagonal(line)) diagonals++;
+		}
+		assertEquals("JEuclid draws the deleted formula's strike as the two fallback diagonals:\n"
+				+ svgText, 2, diagonals);
 		assertTrue("the strike is in red: " + svgText, svgText.contains("stroke=\"red\""));
 	}
 
@@ -195,6 +278,136 @@ public class MathMLPdfTest {
 		ByteArrayOutputStream pdf = new ByteArrayOutputStream();
 		Docx4J.toPDF(reproduction(), pdf);
 		assertTrue("a PDF should be produced", pdf.size() > 3000);
+	}
+
+	/** One stroked segment from the PDF, with its stroke colour as #RRGGBB. */
+	private static final class StruckSegment {
+		final Point2D p0, p1;
+		final String colour;
+
+		StruckSegment(Point2D p0, Point2D p1, String colour) {
+			this.p0 = p0;
+			this.p1 = p1;
+			this.colour = colour;
+		}
+
+		boolean isDiagonal() {
+			return p0.getX() != p1.getX() && p0.getY() != p1.getY();
+		}
+
+		double slope() {
+			return (p1.getY() - p0.getY()) / (p1.getX() - p0.getX());
+		}
+
+		@Override
+		public String toString() {
+			return colour + " " + p0 + " -> " + p1;
+		}
+	}
+
+	/** All two-point stroked paths drawn on the PDF's first page. */
+	private static List<StruckSegment> strokedSegments(byte[] pdf) throws Exception {
+		final List<StruckSegment> segments = new ArrayList<StruckSegment>();
+		try (PDDocument doc = Loader.loadPDF(pdf)) {
+			PDPage page = doc.getPage(0);
+			PDFGraphicsStreamEngine engine = new PDFGraphicsStreamEngine(page) {
+				private final List<Point2D> path = new ArrayList<Point2D>();
+				private Point2D current = new Point2D.Double();
+
+				private void add(Point2D p) {
+					path.add(p);
+					current = p;
+				}
+
+				@Override
+				public void appendRectangle(Point2D p0, Point2D p1, Point2D p2, Point2D p3) {
+					add(p0); add(p1); add(p2); add(p3);
+				}
+
+				@Override
+				public void moveTo(float x, float y) {
+					add(new Point2D.Float(x, y));
+				}
+
+				@Override
+				public void lineTo(float x, float y) {
+					add(new Point2D.Float(x, y));
+				}
+
+				@Override
+				public void curveTo(float x1, float y1, float x2, float y2, float x3, float y3) {
+					add(new Point2D.Float(x3, y3));
+				}
+
+				@Override
+				public Point2D getCurrentPoint() {
+					return current;
+				}
+
+				@Override
+				public void closePath() {
+				}
+
+				@Override
+				public void endPath() {
+					path.clear();
+				}
+
+				@Override
+				public void strokePath() throws IOException {
+					if (path.size() == 2) {
+						int rgb = getGraphicsState().getStrokingColor().toRGB();
+						segments.add(new StruckSegment(path.get(0), path.get(1),
+								String.format("#%06X", rgb & 0xFFFFFF)));
+					}
+					path.clear();
+				}
+
+				@Override
+				public void fillPath(int windingRule) {
+					path.clear();
+				}
+
+				@Override
+				public void fillAndStrokePath(int windingRule) {
+					fillPath(windingRule);
+				}
+
+				@Override
+				public void clip(int windingRule) {
+				}
+
+				@Override
+				public void shadingFill(COSName shadingName) {
+				}
+
+				@Override
+				public void drawImage(PDImage pdImage) {
+				}
+			};
+			engine.processPage(page);
+		}
+		return segments;
+	}
+
+	/**
+	 * The PDF's deleted-formula strike is the chosen fallback: two red diagonal strokes (the X);
+	 * JEuclid 3.1.14 cannot draw a horizontal strike.
+	 */
+	@Test
+	public void deletedMathStrikeInPdfIsTheTwoDiagonalFallbackLines() throws Exception {
+		ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+		Docx4J.toPDF(reproduction(), pdf);
+		List<StruckSegment> redDiagonals = new ArrayList<StruckSegment>();
+		for (StruckSegment segment : strokedSegments(pdf.toByteArray())) {
+			if ("#FF0000".equals(segment.colour) && segment.isDiagonal()) {
+				redDiagonals.add(segment);
+			}
+		}
+		assertEquals("the deleted formula is struck by two red diagonal strokes: " + redDiagonals,
+				2, redDiagonals.size());
+		assertTrue("the two strokes cross (opposite slopes), not a horizontal line: " + redDiagonals,
+				redDiagonals.get(0).slope() * redDiagonals.get(1).slope() < 0);
 	}
 
 	// ------------------------------------------------- whole equation in an outer revision
