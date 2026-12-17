@@ -2,6 +2,7 @@ package org.docx4j.convert.out.pdf;
 
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -105,6 +106,24 @@ public class MathMLPdfTest {
 		return fo.replaceAll("<[^>]*>", "").replaceAll("\\s", "");
 	}
 
+	/** Renders the FO's MathML with JEuclid (as jeuclid-fop does) and checks the strike is drawn in red. */
+	private static void assertJEuclidDrawsTheStrike(String fo) throws Exception {
+		javax.xml.parsers.DocumentBuilderFactory dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		org.w3c.dom.Document doc = dbf.newDocumentBuilder().parse(
+				new ByteArrayInputStream(fo.getBytes(StandardCharsets.UTF_8)));
+		org.w3c.dom.Element math = (org.w3c.dom.Element) doc.getElementsByTagNameNS(
+				"http://www.w3.org/1998/Math/MathML", "math").item(0);
+		assertTrue("the FO carries the equation's MathML", math != null);
+		ByteArrayOutputStream svg = new ByteArrayOutputStream();
+		net.sourceforge.jeuclid.converter.Converter.getInstance().convert(math, svg,
+				net.sourceforge.jeuclid.converter.Converter.TYPE_SVG,
+				net.sourceforge.jeuclid.context.LayoutContextImpl.getDefaultLayoutContext());
+		String svgText = svg.toString("UTF-8");
+		assertTrue("JEuclid draws the deleted formula's strike:\n" + svgText, svgText.contains("<line"));
+		assertTrue("the strike is in red: " + svgText, svgText.contains("stroke=\"red\""));
+	}
+
 	/** The upstream issue's reproduction paragraph, in FO and PDF, both routes, and the views. */
 	@Test
 	public void trackedDeletedMathIsDrawnInFoAndPdf() throws Exception {
@@ -115,6 +134,7 @@ public class MathMLPdfTest {
 			assertTrue("deleted formula drawn: " + text, text.contains("a+b"));
 			assertTrue("deleted formula struck through: " + fo, fo.contains("horizontalstrike"));
 			assertTrue("deleted formula in red: " + fo, fo.contains("mathcolor=\"#FF0000\""));
+			assertJEuclidDrawsTheStrike(fo);
 
 			String byAuthor = fo(reproduction(), flag, "byAuthor", null);
 			assertTrue("deleted formula in author's ink: " + byAuthor,
