@@ -1731,7 +1731,7 @@ public class XsltFOFunctions {
 				} else {
 					mathDoc = converter.toMathMLDocument((org.docx4j.math.CTOMath) omml);
 				}
-				addJEUclidStrike(mathDoc.getDocumentElement());
+				addJEUclidNotations(mathDoc.getDocumentElement());
 				Element ifo = document.createElementNS(
 						"http://www.w3.org/1999/XSL/Format", "fo:instream-foreign-object");
 				ifo.appendChild(document.importNode(mathDoc.getDocumentElement(), true));
@@ -1751,27 +1751,66 @@ public class XsltFOFunctions {
     }
 
     /**
-     * JEuclid 3.1.14 cannot draw a menclose's horizontalstrike (it logs "Unsupported notation" and lays the
-     * content out plain), so around each one put the diagonal strikes it does draw: a deleted part is then
-     * struck through in the PDF too, in its revision colour.
+     * Adapts the menclose notations JEuclid 3.1.14 cannot draw, so revisions are still drawn in PDF.
+     * It logs "Unsupported notation" and lays the content out plain for both horizontalstrike and
+     * bottom (its Menclose implements only radical, longdiv, updiagonalstrike, downdiagonalstrike
+     * and actuarial).  For horizontalstrike, wrap the content in the diagonal strikes JEuclid draws,
+     * so a deleted part is struck through in its revision colour.  For bottom (an inserted part's
+     * underline), wrap the content in a two-row table with a solid rowline and a zero-height second
+     * row: JEuclid draws that rowline as one continuous horizontal line, in the inherited mathcolor,
+     * with no underscore text character.
      */
-    private static void addJEUclidStrike(Element math) {
-		NodeList encloses = math.getElementsByTagNameNS(
-				org.docx4j.convert.out.mathml.OmmlToMathML.MML_NS, "menclose");
+    private static void addJEUclidNotations(Element math) {
+		String mml = org.docx4j.convert.out.mathml.OmmlToMathML.MML_NS;
+		NodeList encloses = math.getElementsByTagNameNS(mml, "menclose");
 		for (int i = 0; i < encloses.getLength(); i++) {
 			Element menclose = (Element) encloses.item(i);
 			String notation = menclose.getAttribute("notation");
-			if (!notation.contains("horizontalstrike") || notation.contains("downdiagonalstrike")) {
-				continue;
+			if (notation.contains("horizontalstrike") && !notation.contains("downdiagonalstrike")) {
+				Element strike = menclose.getOwnerDocument().createElementNS(mml, "menclose");
+				strike.setAttribute("notation", "updiagonalstrike downdiagonalstrike");
+				while (menclose.getFirstChild() != null) {
+					strike.appendChild(menclose.getFirstChild());
+				}
+				menclose.appendChild(strike);
+			} else if (notation.contains("bottom") && !hasRowLineTable(menclose, mml)) {
+				org.w3c.dom.Document owner = menclose.getOwnerDocument();
+				Element table = owner.createElementNS(mml, "mtable");
+				table.setAttribute("rowlines", "solid");
+				table.setAttribute("columnlines", "none");
+				table.setAttribute("frame", "none");
+				table.setAttribute("framespacing", "0");
+				table.setAttribute("rowspacing", "0");
+				table.setAttribute("columnspacing", "0");
+
+				Element contentRow = owner.createElementNS(mml, "mtr");
+				Element contentCell = owner.createElementNS(mml, "mtd");
+				while (menclose.getFirstChild() != null) {
+					contentCell.appendChild(menclose.getFirstChild());
+				}
+				contentRow.appendChild(contentCell);
+				table.appendChild(contentRow);
+
+				Element lineRow = owner.createElementNS(mml, "mtr");
+				Element lineCell = owner.createElementNS(mml, "mtd");
+				Element space = owner.createElementNS(mml, "mspace");
+				space.setAttribute("width", "0");
+				space.setAttribute("height", "0");
+				space.setAttribute("depth", "0");
+				lineCell.appendChild(space);
+				lineRow.appendChild(lineCell);
+				table.appendChild(lineRow);
+
+				menclose.appendChild(table);
 			}
-			Element strike = menclose.getOwnerDocument().createElementNS(
-					org.docx4j.convert.out.mathml.OmmlToMathML.MML_NS, "menclose");
-			strike.setAttribute("notation", "updiagonalstrike downdiagonalstrike");
-			while (menclose.getFirstChild() != null) {
-				strike.appendChild(menclose.getFirstChild());
-			}
-			menclose.appendChild(strike);
 		}
+    }
+
+    private static boolean hasRowLineTable(Element menclose, String mml) {
+		org.w3c.dom.Node child = menclose.getFirstChild();
+		return child instanceof Element && mml.equals(child.getNamespaceURI())
+				&& "mtable".equals(child.getLocalName())
+				&& "solid".equals(((Element) child).getAttribute("rowlines"));
     }
 
     /** The OMML converter set to this conversion's revision view and (where byAuthor) its authors' inks. */

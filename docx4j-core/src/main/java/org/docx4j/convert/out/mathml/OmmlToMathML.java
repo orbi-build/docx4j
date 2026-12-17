@@ -683,27 +683,18 @@ public class OmmlToMathML {
 
 	/**
 	 * Applies a revision's mark to rendered MathML: color in mathcolor and, for a deletion,
-	 * a horizontal strike; for an insertion, an underline JEuclid draws (munder with a low line).
+	 * a horizontal strike; for an insertion, a bottom enclosure rather than an underscore
+	 * character, so copied/extracted text and MathML carry no stray '_' and the underline is
+	 * a continuous line (PDF/JEuclid's lack of the bottom notation is handled in the FO port).
 	 */
 	private void appendMark(Element parent, Revision revision, String author, Element content) {
 		String colour = colour(revision, author);
-		if (revision == Revision.DELETED) {
-			Element menclose = el("menclose");
-			menclose.setAttribute("notation", "horizontalstrike");
-			menclose.setAttribute("mathcolor", colour);
-			menclose.appendChild(content);
-			parent.appendChild(menclose);
-		} else {
-			Element munder = el("munder");
-			munder.setAttribute("accentunder", "true");
-			munder.setAttribute("mathcolor", colour);
-			munder.appendChild(content);
-			Element line = el("mo");
-			line.setAttribute("stretchy", "true");
-			line.appendChild(doc.createTextNode("_"));
-			munder.appendChild(line);
-			parent.appendChild(munder);
-		}
+		Element menclose = el("menclose");
+		menclose.setAttribute("notation",
+				revision == Revision.DELETED ? "horizontalstrike" : "bottom");
+		menclose.setAttribute("mathcolor", colour);
+		menclose.appendChild(content);
+		parent.appendChild(menclose);
 	}
 
 	private String colour(Revision revision, String author) {
