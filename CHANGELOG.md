@@ -2,6 +2,35 @@ CHANGELOG
 =========
 
 
+Version 17.3.10
+===============
+
+Release date
+------------
+
+[]
+
+
+Contributors to this release
+----------------------------
+
+Jason Harrop
+
+Adriano Meledina
+
+Claude Opus 5.5
+
+
+Changes in Version 17.3.10
+--------------------------
+
+### OpenDoPE
+- Without the reverter (`OpenDoPEReverter.Supported=false`), a false condition or a repeat of no items around a table cell leaves the cell, emptied, instead of taking it out of its row (#711).
+- A false condition or a repeat of no items around two or more table cells leaves every one of them, emptied, with the reverter or without; only one was left, and the row was a cell short for each of the others.
+- With `docx4j.jaxb.mc.onLoad=preserve`, a document with a content control directly in an `mc:Choice` or `mc:Fallback` now binds on the default (XSLT) path, where it failed with "Problems ensuring integrity". `XmlUtils.prepareJAXBResult` binds such a control as a part's unmarshal does.
+
+
+
 Version 17.3.9
 ===============
 
@@ -41,7 +70,7 @@ Changes in Version 17.3.9
   - Right-to-left and complex-script text takes its own size, bold and italic.
   - Lines are laid out on each glyph's exact width, as Word measures them.
   - Which copy of a font is used no longer depends on the order in which the file system lists its folders.
-- **Floating pictures, shapes and text boxes placing improvements** (docx4j FO renderer 2.12-docx4j.5, CR-096):
+- **Floating pictures, shapes and text boxes placing improvements** (docx4j FO renderer 2.12-docx4j.5, fop/CR-096).
 - **Page layout**, with many fixes found in real documents:
   - section page borders (CR-101);
   - touching tables laid out as one table (CR-098);
@@ -69,7 +98,7 @@ Changes in Version 17.3.9
 - Touching tables are written as one table, as for PDF, and a table's outer border is written on its edge cells only.
 
 ### Math
-- Tracked changes in equations are drawn in PDF and HTML output in the conversion's revision view: in markup, deleted math is struck through and inserted math underlined with a continuous line (not an underscore character, so copied or extracted text carries no extra `_`) in the revision colour (or the author's ink with `docx4j.convert.out.fo.revisions.colour=byAuthor`), while the accepted and original views keep only insertions or only deletions. A whole equation wrapped in an outer `w:ins`, `w:del`, `w:moveTo` or `w:moveFrom` is drawn the same way (plutext/docx4j#710).
+- Tracked changes in equations follow Word in PDF and HTML output: in markup each deleted math run is struck through in the deletion colour (or the author's ink with `docx4j.convert.out.fo.revisions.colour=byAuthor`) at its own height, inserted math takes the insertion colour alone with no underline, a structure's `m:ctrlPr` colours (and, for a deletion, strikes) only the structure's own symbols while its runs follow their own revisions, and moves use Word's move colour with moved-away math doubly struck and moved-here unlined; the accepted and original views keep only insertions or only deletions. A whole equation wrapped in an outer `w:ins`, `w:del`, `w:moveTo` or `w:moveFrom` is drawn the same way (plutext/docx4j#710).
 
 ### Markdown
 - Importing Markdown, two tables in a row stay two tables when Word opens the document (CR-098).
