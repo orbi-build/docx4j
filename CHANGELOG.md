@@ -69,7 +69,7 @@ Changes in Version 17.3.9
 - Touching tables are written as one table, as for PDF, and a table's outer border is written on its edge cells only.
 
 ### Math
-- Tracked changes in equations are drawn in PDF and HTML output in the conversion's revision view: in markup, deleted math is struck through and inserted math underlined with a continuous line (not an underscore character, so copied or extracted text carries no extra `_`) in the revision colour (or the author's ink with `docx4j.convert.out.fo.revisions.colour=byAuthor`), while the accepted and original views keep only insertions or only deletions. A whole equation wrapped in an outer `w:ins`, `w:del`, `w:moveTo` or `w:moveFrom` is drawn the same way (plutext/docx4j#710).
+- Tracked changes in equations follow Word in PDF and HTML output: in markup each deleted math run is struck through in the deletion colour (or the author's ink with `docx4j.convert.out.fo.revisions.colour=byAuthor`) at its own height, inserted math takes the insertion colour alone with no underline, a structure's `m:ctrlPr` colours (and, for a deletion, strikes) only the structure's own symbols while its runs follow their own revisions, and moves use Word's move colour with moved-away math doubly struck and moved-here unlined; the accepted and original views keep only insertions or only deletions. A whole equation wrapped in an outer `w:ins`, `w:del`, `w:moveTo` or `w:moveFrom` is drawn the same way (plutext/docx4j#710).
 
 ### Markdown
 - Importing Markdown, two tables in a row stay two tables when Word opens the document (CR-098).
