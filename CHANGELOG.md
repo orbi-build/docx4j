@@ -2,6 +2,35 @@ CHANGELOG
 =========
 
 
+Version 17.3.10
+===============
+
+Release date
+------------
+
+[]
+
+
+Contributors to this release
+----------------------------
+
+Jason Harrop
+
+Adriano Meledina
+
+Claude Opus 5.5
+
+
+Changes in Version 17.3.10
+--------------------------
+
+### OpenDoPE
+- Without the reverter (`OpenDoPEReverter.Supported=false`), a false condition or a repeat of no items around a table cell leaves the cell, emptied, instead of taking it out of its row (#711).
+- A false condition or a repeat of no items around two or more table cells leaves every one of them, emptied, with the reverter or without; only one was left, and the row was a cell short for each of the others.
+- With `docx4j.jaxb.mc.onLoad=preserve`, a document with a content control directly in an `mc:Choice` or `mc:Fallback` now binds on the default (XSLT) path, where it failed with "Problems ensuring integrity". `XmlUtils.prepareJAXBResult` binds such a control as a part's unmarshal does.
+
+
+
 Version 17.3.9
 ===============
 
@@ -41,7 +70,7 @@ Changes in Version 17.3.9
   - Right-to-left and complex-script text takes its own size, bold and italic.
   - Lines are laid out on each glyph's exact width, as Word measures them.
   - Which copy of a font is used no longer depends on the order in which the file system lists its folders.
-- **Floating pictures, shapes and text boxes placing improvements** (docx4j FO renderer 2.12-docx4j.5, CR-096):
+- **Floating pictures, shapes and text boxes placing improvements** (docx4j FO renderer 2.12-docx4j.5, fop/CR-096).
 - **Page layout**, with many fixes found in real documents:
   - section page borders (CR-101);
   - touching tables laid out as one table (CR-098);
